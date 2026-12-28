@@ -1,4 +1,5 @@
-import type { BuildingInfo, ResourcesState } from './types';
+import { getMaxHp } from './buildings';
+import type { PlacedBuilding, ResourcesState } from './types';
 
 export const GRID_SIZE = 24;
 export const TILE_SIZE = 1;
@@ -8,34 +9,55 @@ export const VILLAGE_NAME_AR = 'قرية الفجر';
 export const VILLAGE_RANK_AR = 'المستوى 1';
 
 export const INITIAL_RESOURCES: ResourcesState = {
-  gold: 1500,
+  gold: 2600,
   goldMax: 5000,
-  elixir: 1200,
+  elixir: 2200,
   elixirMax: 5000,
   gems: 250,
   buildersBusy: 0,
   buildersTotal: 2,
 };
 
-export const STARTER_TOWN_HALL: BuildingInfo = {
-  id: 'dawn-keep-1',
-  nameAr: 'قاعة الفجر',
-  subtitleAr: 'المبنى الرئيسي للمملكة',
-  level: 1,
-  maxLevel: 8,
-  hp: 1500,
-  maxHp: 1500,
-  footprint: { w: 4, d: 4 },
-  position: { x: 10, z: 10 },
-  descriptionAr:
-    'قلب القرية ونبض الأثير الذي يحميها. ترقية القاعة تفتح مبانٍ ودفاعات وقوات وأبطالاً جدداً وتزيد سعة المخازن.',
-  stats: [
-    { labelAr: 'نقاط الصحة', value: '1,500' },
-    { labelAr: 'المساحة', value: '4 × 4' },
-    { labelAr: 'المستوى', value: '1 من 8' },
-    { labelAr: 'أثر التدمير', value: 'نجمة واحدة' },
-  ],
-};
+function makeBuilding(id: string, type: PlacedBuilding['type'], x: number, z: number, level = 1, storedAmount = 0): PlacedBuilding {
+  const maxHp = getMaxHp(type, level);
+  return {
+    id,
+    type,
+    level,
+    x,
+    z,
+    hp: maxHp,
+    maxHp,
+    storedAmount,
+    upgradeEndsAt: null,
+  };
+}
+
+/**
+ * Starter village showcases every requested building right away so the player can
+ * immediately see, collect from, upgrade, move, and test combat with all defenses.
+ */
+export const STARTER_BUILDINGS: PlacedBuilding[] = [
+  makeBuilding('dawn-keep-1', 'town_hall', 10, 10, 1),
+  // Resource mines, collectors, and storages
+  makeBuilding('gold-mine-1', 'gold_mine', 5, 9, 1, 120),
+  makeBuilding('elixir-col-1', 'elixir_collector', 17, 9, 1, 120),
+  makeBuilding('gold-store-1', 'gold_storage', 6, 14, 1),
+  makeBuilding('elixir-store-1', 'elixir_storage', 16, 14, 1),
+  // Active Anime 3D Defenses
+  makeBuilding('archer-1', 'archer_tower', 7, 6, 1),
+  makeBuilding('cannon-1', 'cannon', 15, 6, 1),
+  makeBuilding('mage-1', 'mage_tower', 11, 16, 1),
+  // Starter auto-connecting wall segment protecting the front & side of Dawn Keep
+  makeBuilding('wall-1', 'wall', 9, 14, 1),
+  makeBuilding('wall-2', 'wall', 10, 14, 1),
+  makeBuilding('wall-3', 'wall', 13, 14, 1),
+  makeBuilding('wall-4', 'wall', 14, 14, 1),
+  makeBuilding('wall-5', 'wall', 9, 9, 1),
+  makeBuilding('wall-6', 'wall', 10, 9, 1),
+  makeBuilding('wall-7', 'wall', 13, 9, 1),
+  makeBuilding('wall-8', 'wall', 14, 9, 1),
+];
 
 export const CAMERA_CONFIG = {
   minDistance: 11,

@@ -1,6 +1,7 @@
 import {
   Castle,
   Coins,
+  Compass,
   Crown,
   Droplets,
   Gem,
@@ -14,50 +15,84 @@ import {
   Sun,
   Swords,
   Users,
+  Volume2,
+  VolumeX,
+  X,
   ZoomIn,
   ZoomOut,
-  Compass,
 } from 'lucide-react';
-import { VILLAGE_NAME_AR, VILLAGE_RANK_AR } from '../core/constants';
+import { VILLAGE_NAME_AR } from '../core/constants';
 import type {
+  BuildingType,
   CameraPreset,
   GridPos,
   LightingMood,
+  RaidHudState,
   ResourcesState,
   UpcomingFeatureId,
 } from '../core/types';
+import { BUILDING_DEFS } from '../core/buildings';
 
 interface HudOverlayProps {
+  townHallLevel: number;
   resources: ResourcesState;
+  pendingGold: number;
+  pendingElixir: number;
   mood: LightingMood;
   gridVisible: boolean;
+  soundMuted: boolean;
   hoveredTile: GridPos | null;
+  placementType: BuildingType | null;
+  movingBuildingName: string | null;
+  raid: RaidHudState;
+  toastText: string | null;
   onToggleMood: () => void;
   onToggleGrid: () => void;
+  onOpenAudio: () => void;
+  onCollectAll: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onRotateLeft: () => void;
   onRotateRight: () => void;
   onCameraPreset: (preset: CameraPreset) => void;
+  onOpenShop: () => void;
+  onStartRaid: () => void;
+  onStopRaid: () => void;
+  onCancelMode: () => void;
   onOpenFeature: (id: UpcomingFeatureId) => void;
 }
 
 export function HudOverlay({
+  townHallLevel,
   resources,
+  pendingGold,
+  pendingElixir,
   mood,
   gridVisible,
+  soundMuted,
   hoveredTile,
+  placementType,
+  movingBuildingName,
+  raid,
+  toastText,
   onToggleMood,
   onToggleGrid,
+  onOpenAudio,
+  onCollectAll,
   onZoomIn,
   onZoomOut,
   onRotateLeft,
   onRotateRight,
   onCameraPreset,
+  onOpenShop,
+  onStartRaid,
+  onStopRaid,
+  onCancelMode,
   onOpenFeature,
 }: HudOverlayProps) {
   const goldPct = Math.min(100, Math.round((resources.gold / resources.goldMax) * 100));
   const elixirPct = Math.min(100, Math.round((resources.elixir / resources.elixirMax) * 100));
+  const hasPending = Math.floor(pendingGold) + Math.floor(pendingElixir) >= 10;
 
   return (
     <div className="hud-layer">
@@ -70,17 +105,17 @@ export function HudOverlay({
             </div>
             <div className="village-meta">
               <h1>{VILLAGE_NAME_AR}</h1>
-              <span>قلعة الأثير • {VILLAGE_RANK_AR}</span>
+              <span>قلعة الأثير • قاعة مستوى {townHallLevel}</span>
             </div>
             <button
-              id="btn-shield-status"
+              id="btn-audio-settings"
               type="button"
               className="shield-chip"
-              onClick={() => onOpenFeature('shield')}
-              title="نظام حماية القرية (المرحلة 7)"
+              onClick={onOpenAudio}
+              title="إعدادات الصوت"
             >
-              <Shield size={14} />
-              الحماية
+              {soundMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              الصوت
             </button>
           </div>
 
@@ -91,7 +126,7 @@ export function HudOverlay({
                 <Coins size={14} />
               </div>
               <div className="res-text">
-                <span className="res-value">{resources.gold.toLocaleString('en-US')}</span>
+                <span className="res-value">{Math.floor(resources.gold).toLocaleString('en-US')}</span>
                 <span className="res-sub">الذهب / {resources.goldMax.toLocaleString('en-US')}</span>
               </div>
             </div>
@@ -102,12 +137,12 @@ export function HudOverlay({
                 <Droplets size={14} />
               </div>
               <div className="res-text">
-                <span className="res-value">{resources.elixir.toLocaleString('en-US')}</span>
+                <span className="res-value">{Math.floor(resources.elixir).toLocaleString('en-US')}</span>
                 <span className="res-sub">الإكسير / {resources.elixirMax.toLocaleString('en-US')}</span>
               </div>
             </div>
 
-            <div className="res-pill" style={{ minWidth: 92 }} title="البلورات">
+            <div className="res-pill" style={{ minWidth: 88 }} title="البلورات">
               <div className="res-icon gem" aria-hidden="true">
                 <Gem size={14} />
               </div>
@@ -117,7 +152,7 @@ export function HudOverlay({
               </div>
             </div>
 
-            <div className="res-pill" style={{ minWidth: 96 }} title="البنّائون">
+            <div className="res-pill" style={{ minWidth: 92 }} title="البنّائون">
               <div className="res-icon builder" aria-hidden="true">
                 <Hammer size={14} />
               </div>
@@ -131,38 +166,84 @@ export function HudOverlay({
           </div>
         </header>
 
-        {/* SUBTLE TOP STATUS INDICATOR */}
+        {/* SUBTLE TOP STATUS STRIP */}
         <div className="hud-status-wrap">
-          <div className="phase-banner">المرحلة 1: أساسيات العالم والكاميرا • انقر قاعة الفجر للتفاصيل</div>
+          {placementType ? (
+            <div className="mode-pill hud-interactive">
+              <span>اضغط على خلية خضراء لوضع: {BUILDING_DEFS[placementType].nameAr}</span>
+              <button id="btn-cancel-mode" type="button" onClick={onCancelMode}>
+                <X size={14} /> إلغاء
+              </button>
+            </div>
+          ) : movingBuildingName ? (
+            <div className="mode-pill hud-interactive">
+              <span>اضغط على خلية جديدة لنقل: {movingBuildingName}</span>
+              <button id="btn-cancel-mode" type="button" onClick={onCancelMode}>
+                <X size={14} /> إلغاء
+              </button>
+            </div>
+          ) : raid.active ? (
+            <div className="raid-pill hud-interactive">
+              <span>
+                موجة الدفاع {raid.wave} • الأعداء: {raid.enemiesRemaining}/{raid.enemiesTotal} • صحة القاعة:{' '}
+                {raid.townHallHp}
+              </span>
+              <button id="btn-stop-raid" type="button" onClick={onStopRaid}>
+                إيقاف الاختبار
+              </button>
+            </div>
+          ) : (
+            <div className="phase-banner">
+              دفاعات Anime 3D + مناجم ومخازن + نظام صوت كامل
+            </div>
+          )}
+
+          {hasPending && !raid.active && !placementType && !movingBuildingName && (
+            <button
+              id="btn-collect-all"
+              type="button"
+              className="collect-all-pill hud-interactive"
+              onClick={onCollectAll}
+            >
+              <Coins size={14} />
+              جمع الكل ({Math.floor(pendingGold)} ذهب / {Math.floor(pendingElixir)} إكسير)
+            </button>
+          )}
+
           {hoveredTile && (
             <div className="coord-chip">
               {hoveredTile.x + 1} , {hoveredTile.z + 1}
             </div>
           )}
         </div>
+
+        {toastText && (
+          <div className="toast-wrap">
+            <div className="toast-chip">{toastText}</div>
+          </div>
+        )}
       </div>
 
       {/* BOTTOM DOCK */}
       <footer className="hud-bottom">
         <nav className="action-dock hud-interactive" aria-label="أزرار اللعب">
           <button
-            id="btn-attack"
+            id="btn-defense-test"
             type="button"
             className="game-btn attack"
-            onClick={() => onOpenFeature('attack')}
+            onClick={raid.active ? onStopRaid : onStartRaid}
           >
-            <span className="phase-badge">م5</span>
-            <Swords size={24} />
-            <span>هجوم</span>
+            <Swords size={22} />
+            <span>{raid.active ? 'إنهاء الموجة' : 'اختبار الدفاع'}</span>
           </button>
 
           <button
             id="btn-build"
             type="button"
             className="game-btn build"
-            onClick={() => onOpenFeature('build')}
+            onClick={onOpenShop}
+            disabled={raid.active}
           >
-            <span className="phase-badge">م2</span>
             <Hammer size={20} />
             <span>البناء</span>
           </button>
@@ -195,6 +276,19 @@ export function HudOverlay({
             سحب يسار: دوران • سحب يمين / WASD: تحريك • عجلة: تقريب • Q/E: تدوير
           </div>
           <div className="camera-bar" role="toolbar" aria-label="أدوات الكاميرا والمشهد">
+            <button
+              id="btn-shield-status"
+              type="button"
+              className="cam-btn"
+              onClick={() => onOpenFeature('shield')}
+              title="حماية القرية (المرحلة 7)"
+              aria-label="حماية القرية"
+            >
+              <Shield size={17} />
+            </button>
+
+            <div className="cam-divider" />
+
             <button
               id="btn-cam-reset"
               type="button"

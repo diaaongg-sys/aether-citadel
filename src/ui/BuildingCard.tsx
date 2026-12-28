@@ -1,19 +1,39 @@
-import { Eye, Sparkles, X } from 'lucide-react';
+import { Coins, Droplets, Eye, Move, Sparkles, Timer, X } from 'lucide-react';
 import type { BuildingInfo } from '../core/types';
 
 interface BuildingCardProps {
   building: BuildingInfo;
+  nowMs: number;
+  canAffordUpgrade: boolean;
+  hasFreeBuilder: boolean;
+  raidActive: boolean;
   onClose: () => void;
   onFocus: () => void;
-  onUpgradeClick: () => void;
+  onMove: () => void;
+  onCollect: () => void;
+  onUpgrade: () => void;
 }
 
 export function BuildingCard({
   building,
+  nowMs,
+  canAffordUpgrade,
+  hasFreeBuilder,
+  raidActive,
   onClose,
   onFocus,
-  onUpgradeClick,
+  onMove,
+  onCollect,
+  onUpgrade,
 }: BuildingCardProps) {
+  const isUpgrading = building.upgradeEndsAt !== null && building.upgradeEndsAt > nowMs;
+  const remainingSec = isUpgrading
+    ? Math.max(1, Math.ceil((building.upgradeEndsAt! - nowMs) / 1000))
+    : 0;
+  const canCollect = building.storedAmount >= 1 && !isUpgrading && !raidActive;
+  const isMaxLevel = building.upgradeCost === null;
+  const upgradeDisabled = raidActive || isUpgrading || isMaxLevel || !canAffordUpgrade || !hasFreeBuilder;
+
   return (
     <section
       className="building-card"
@@ -28,7 +48,7 @@ export function BuildingCard({
           <div>
             <h2>{building.nameAr}</h2>
             <small>
-              {building.subtitleAr} • المستوى {building.level}
+              {building.subtitleAr} • المستوى {building.level} من {building.maxLevel}
             </small>
           </div>
         </div>
@@ -55,22 +75,57 @@ export function BuildingCard({
       </div>
 
       <div className="card-actions">
+        {canCollect && (building.type === 'gold_mine' || building.type === 'elixir_collector') && (
+          <button
+            id="btn-collect-selected"
+            type="button"
+            className={`secondary-action collect-btn ${building.type === 'gold_mine' ? 'gold' : 'elixir'}`}
+            onClick={onCollect}
+          >
+            {building.type === 'gold_mine' ? <Coins size={15} /> : <Droplets size={15} />}
+            جمع ({Math.floor(building.storedAmount)})
+          </button>
+        )}
+
         <button
-          id="btn-upgrade-townhall"
+          id="btn-upgrade-building"
           type="button"
           className="primary-action"
-          onClick={onUpgradeClick}
+          disabled={upgradeDisabled}
+          onClick={onUpgrade}
         >
-          ترقية المبنى (المرحلة 2)
+          {isUpgrading ? (
+            <>
+              <Timer size={15} />
+              ترقية ({remainingSec}ث)
+            </>
+          ) : isMaxLevel ? (
+            'أقصى مستوى'
+          ) : (
+            `ترقية (${building.upgradeCost?.toLocaleString('en-US')} ${building.upgradeCurrency === 'gold' ? 'ذهب' : 'إكسير'})`
+          )}
         </button>
+
         <button
-          id="btn-focus-townhall"
+          id="btn-move-building"
+          type="button"
+          className="secondary-action"
+          disabled={raidActive}
+          onClick={onMove}
+          title="نقل المبنى"
+        >
+          <Move size={15} />
+          نقل
+        </button>
+
+        <button
+          id="btn-focus-building"
           type="button"
           className="secondary-action"
           onClick={onFocus}
+          title="تقريب الكاميرا"
         >
-          <Eye size={16} />
-          تقريب
+          <Eye size={15} />
         </button>
       </div>
     </section>
