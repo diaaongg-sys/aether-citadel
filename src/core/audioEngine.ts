@@ -18,6 +18,7 @@ export type SfxKind =
   | 'cannonShot'
   | 'mageShot'
   | 'hit'
+  | 'explosion'
   | 'destroy'
   | 'victory'
   | 'defeat';
@@ -31,16 +32,37 @@ const DEFAULT_SETTINGS: AudioSettings = {
   sfxVolume: 0.72,
 };
 
+/** Minimum milliseconds between consecutive triggers of the same SFX to stop stacking/repetition. */
+const SFX_COOLDOWN_MS: Partial<Record<SfxKind, number>> = {
+  click: 45,
+  archerShot: 95,
+  cannonShot: 140,
+  mageShot: 160,
+  hit: 85,
+  explosion: 120,
+  destroy: 150,
+  collectGold: 80,
+  collectElixir: 80,
+};
+
 function loadAudioSettings(): AudioSettings {
   try {
     const raw = localStorage.getItem(AUDIO_SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<AudioSettings>;
     return {
-      musicEnabled: typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : DEFAULT_SETTINGS.musicEnabled,
-      sfxEnabled: typeof parsed.sfxEnabled === 'boolean' ? parsed.sfxEnabled : DEFAULT_SETTINGS.sfxEnabled,
-      musicVolume: typeof parsed.musicVolume === 'number' ? Math.max(0, Math.min(1, parsed.musicVolume)) : DEFAULT_SETTINGS.musicVolume,
-      sfxVolume: typeof parsed.sfxVolume === 'number' ? Math.max(0, Math.min(1, parsed.sfxVolume)) : DEFAULT_SETTINGS.sfxVolume,
+      musicEnabled:
+        typeof parsed.musicEnabled === 'boolean' ? parsed.musicEnabled : DEFAULT_SETTINGS.musicEnabled,
+      sfxEnabled:
+        typeof parsed.sfxEnabled === 'boolean' ? parsed.sfxEnabled : DEFAULT_SETTINGS.sfxEnabled,
+      musicVolume:
+        typeof parsed.musicVolume === 'number'
+          ? Math.max(0, Math.min(1, parsed.musicVolume))
+          : DEFAULT_SETTINGS.musicVolume,
+      sfxVolume:
+        typeof parsed.sfxVolume === 'number'
+          ? Math.max(0, Math.min(1, parsed.sfxVolume))
+          : DEFAULT_SETTINGS.sfxVolume,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -58,8 +80,8 @@ function saveAudioSettings(settings: AudioSettings): void {
 type AudioContextCtor = typeof AudioContext;
 
 /**
- * Copyright-free procedural Web Audio synthesizer tuned for fantasy anime aesthetics
- * and iPad/iOS Safari autoplay policies.
+ * Copyright-free procedural Web Audio synthesizer tuned for fantasy anime aesthetics,
+ * anti-repetition throttling, and reliable iPad/iOS Safari playback & resume.
  */
 class GameAudioEngine {
   private ctx: AudioContext | null = null;
@@ -70,6 +92,10 @@ class GameAudioEngine {
   private unlocked = false;
   private musicTimer: number | null = null;
   private musicStep = 0;
+  private activeVoices = 0;
+  private readonly maxVoices = 18;
+  private lastPlayedAt = new Map<SfxKind, number>();
+  private lifecycleBound = false;
   private listeners = new Set<(settings: AudioSettings, unlocked: boolean) => void>();
 
   public getSettings(): AudioSettings {
@@ -88,6 +114,35 @@ class GameAudioEngine {
   private emit(): void {
     const snapshot = this.getSettings();
     this.listeners.forEach((fn) => fn(snapshot, this.unlocked));
+  }
+
+  private bindLifecycle(): void {
+    if (this.lifecycleBound || typeof document === 'undefined') return;
+    this.lifecycleBound = true;
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        // Pause scheduler when backgrounded so Safari doesn't burst queued notes on return
+        this.stopMusicLoop();
+      } else if (this.ctx) {
+        if (this.ctx.state !== 'running') {
+          void this.ctx.resume().catch(() => {});
+        }
+        if (this.unlocked && this.settings.musicEnabled) {
+          this.startMusicLoop();
+        }
+      }
+    };
+
+    const handleResumeGesture = () => {
+      if (this.ctx && this.ctx.state !== 'running') {
+        void this.ctx.resume().catch(() => {});
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pageshow', handleVisibility);
+    window.addEventListener('focus', handleResumeGesture);
   }
 
   private ensureContext(): AudioContext | null {
@@ -116,35 +171,52 @@ class GameAudioEngine {
     this.sfxGain.gain.value = this.settings.sfxEnabled ? this.settings.sfxVolume : 0;
     this.sfxGain.connect(compressor);
 
-    // Reusable short white-noise buffer for cannon booms, bow snap, and hits
-    const bufLen = Math.floor(ctx.sampleRate * 0.6);
+    const bufLen = Math.floor(ctx.sampleRate * 0.65);
     const noiseBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
     const data = noiseBuf.getChannelData(0);
     for (let i = 0; i < bufLen; i += 1) {
       data[i] = Math.random() * 2 - 1;
     }
     this.noiseBuffer = noiseBuf;
+
+    ctx.onstatechange = () => {
+      if (ctx.state === 'running') {
+        if (!this.unlocked) {
+          this.unlocked = true;
+          this.syncGains();
+          this.emit();
+        }
+        if (this.settings.musicEnabled && !document.hidden) {
+          this.startMusicLoop();
+        }
+      }
+    };
+
     this.ctx = ctx;
+    this.bindLifecycle();
     return ctx;
   }
 
   /**
    * Call inside any user gesture (pointerdown / touchstart / keydown / click).
-   * Required for iPad Safari to unlock AudioContext playback.
+   * Handles iPad/iOS Safari AudioContext suspended and interrupted states reliably.
    */
   public unlock(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    if (ctx.state === 'suspended') {
+    const currentState = ctx.state as string;
+    if (currentState === 'suspended' || currentState === 'interrupted') {
       void ctx.resume().then(() => {
-        if (ctx.state === 'running' && !this.unlocked) {
+        if (ctx.state === 'running') {
           this.unlocked = true;
           this.syncGains();
-          this.startMusicLoop();
+          if (this.settings.musicEnabled && !document.hidden) {
+            this.startMusicLoop();
+          }
           this.emit();
         }
-      });
+      }).catch(() => {});
     }
 
     // Play a 1-sample silent buffer to satisfy WebKit/iPad audio lock
@@ -158,17 +230,15 @@ class GameAudioEngine {
       // Safe fallback
     }
 
-    if (ctx.state === 'running' && !this.unlocked) {
+    if (!this.unlocked) {
       this.unlocked = true;
       this.syncGains();
-      this.startMusicLoop();
+      if (this.settings.musicEnabled && !document.hidden) {
+        this.startMusicLoop();
+      }
       this.emit();
-    } else if (!this.unlocked && ctx.state === 'suspended') {
-      // Optimistically start loop scheduler; notes only play once running
-      this.unlocked = true;
-      this.syncGains();
+    } else if (this.settings.musicEnabled && this.musicTimer === null && !document.hidden) {
       this.startMusicLoop();
-      this.emit();
     }
   }
 
@@ -187,7 +257,7 @@ class GameAudioEngine {
     };
     saveAudioSettings(this.settings);
     this.syncGains();
-    if (this.settings.musicEnabled && this.unlocked) {
+    if (this.settings.musicEnabled && this.unlocked && !document.hidden) {
       this.startMusicLoop();
     } else if (!this.settings.musicEnabled) {
       this.stopMusicLoop();
@@ -212,7 +282,6 @@ class GameAudioEngine {
 
   private startMusicLoop(): void {
     if (this.musicTimer !== null || !this.settings.musicEnabled) return;
-    // Gentle sunlit anime fantasy progression (Gmaj7 -> Em7 -> Cmaj7 -> D6)
     const chords: number[][] = [
       [196.0, 246.94, 293.66, 369.99], // Gmaj7
       [164.81, 196.0, 246.94, 293.66], // Em7
@@ -229,28 +298,25 @@ class GameAudioEngine {
 
     const tick = () => {
       if (!this.ctx || !this.musicGain || !this.settings.musicEnabled) return;
-      if (this.ctx.state !== 'running') return;
+      if (this.ctx.state !== 'running' || document.hidden) return;
 
       const step = this.musicStep;
       const chordIdx = Math.floor(step / 8) % chords.length;
       const chord = chords[chordIdx];
       const now = this.ctx.currentTime;
 
-      // Soft warm fantasy pad on every chord change
       if (step % 8 === 0) {
         chord.slice(0, 3).forEach((freq) => {
-          this.playPadTone(freq, now, 2.75, 0.09);
+          this.playPadTone(freq, now, 2.75, 0.085);
         });
       }
 
-      // Plucked harp/koto arpeggio on every eighth-step
       const arpNote = chord[arpOrder[step % 8]] * 2;
-      this.playPluckTone(arpNote, now, 0.55, 0.085);
+      this.playPluckTone(arpNote, now, 0.55, 0.08);
 
-      // Airy anime flute melody
       const melFreq = melodyNotes[step % melodyNotes.length];
       if (melFreq !== null) {
-        this.playFluteTone(melFreq, now, 0.65, 0.095);
+        this.playFluteTone(melFreq, now, 0.65, 0.09);
       }
 
       this.musicStep = (this.musicStep + 1) % 32;
@@ -320,6 +386,15 @@ class GameAudioEngine {
     osc.stop(start + dur + 0.04);
   }
 
+  private registerVoice(durationSec: number): boolean {
+    if (this.activeVoices >= this.maxVoices) return false;
+    this.activeVoices += 1;
+    window.setTimeout(() => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+    }, Math.ceil(durationSec * 1000) + 40);
+    return true;
+  }
+
   private tone(
     type: OscillatorType,
     startFreq: number,
@@ -329,6 +404,7 @@ class GameAudioEngine {
     volume: number,
   ): void {
     if (!this.ctx || !this.sfxGain) return;
+    if (!this.registerVoice(startOffset + duration)) return;
     const now = this.ctx.currentTime + startOffset;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -354,6 +430,7 @@ class GameAudioEngine {
     volume: number,
   ): void {
     if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
+    if (!this.registerVoice(startOffset + duration)) return;
     const now = this.ctx.currentTime + startOffset;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -374,6 +451,13 @@ class GameAudioEngine {
     this.unlock();
     if (!this.settings.sfxEnabled || !this.ctx || !this.sfxGain) return;
 
+    // Anti-spam / anti-repetition cooldown
+    const minInterval = SFX_COOLDOWN_MS[kind] ?? 30;
+    const nowMs = performance.now();
+    const prevMs = this.lastPlayedAt.get(kind) ?? 0;
+    if (nowMs - prevMs < minInterval) return;
+    this.lastPlayedAt.set(kind, nowMs);
+
     switch (kind) {
       case 'click':
         this.tone('sine', 640, 880, 0, 0.065, 0.16);
@@ -383,7 +467,6 @@ class GameAudioEngine {
         this.tone('square', 180, 120, 0.07, 0.14, 0.09);
         break;
       case 'build':
-        // Warm wooden thud + hammer tap + bright confirmation chime
         this.tone('triangle', 150, 58, 0, 0.16, 0.34);
         this.noiseBurst(0.02, 0.09, 'bandpass', 620, 0.2);
         this.tone('triangle', 523.25, 523.25, 0.12, 0.12, 0.18);
@@ -429,6 +512,11 @@ class GameAudioEngine {
       case 'hit':
         this.noiseBurst(0, 0.09, 'bandpass', 950, 0.18);
         this.tone('triangle', 200, 85, 0, 0.08, 0.16);
+        break;
+      case 'explosion':
+        this.tone('sine', 115, 28, 0, 0.34, 0.4);
+        this.noiseBurst(0, 0.36, 'lowpass', 640, 0.36);
+        this.noiseBurst(0.03, 0.22, 'bandpass', 1180, 0.18);
         break;
       case 'destroy':
         this.tone('sine', 120, 32, 0, 0.38, 0.42);

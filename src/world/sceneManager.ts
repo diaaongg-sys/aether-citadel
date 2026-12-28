@@ -84,6 +84,10 @@ export class SceneManager {
   private enemies: EnemyEntity[] = [];
   private projectiles: ProjectileEntity[] = [];
   private particles: ExplosionParticle[] = [];
+  private shockwaves: Array<{ mesh: THREE.Mesh; life: number; maxLife: number; targetScale: number }> = [];
+  private readonly sharedBurstGeo = new THREE.OctahedronGeometry(0.16, 0);
+  private readonly sharedRingGeo = new THREE.RingGeometry(0.45, 0.72, 24);
+  private readonly sharedBurstMats = new Map<string, THREE.MeshBasicMaterial>();
   private towerCooldowns = new Map<string, number>();
   private raidHpMap = new Map<string, number>();
   private nextEnemyId = 1;
@@ -444,11 +448,18 @@ export class SceneManager {
     });
   }
 
+  private getBurstMat(colorHex: string): THREE.MeshBasicMaterial {
+    const existing = this.sharedBurstMats.get(colorHex);
+    if (existing) return existing;
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 1 });
+    this.sharedBurstMats.set(colorHex, mat);
+    return mat;
+  }
+
   private spawnBurst(origin: THREE.Vector3, colorHex: string, count: number, speed = 4.5): void {
-    const geo = new THREE.OctahedronGeometry(0.16, 0);
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    const mat = this.getBurstMat(colorHex);
     for (let i = 0; i < count; i += 1) {
-      const m = new THREE.Mesh(geo, mat);
+      const m = new THREE.Mesh(this.sharedBurstGeo, mat);
       m.position.copy(origin);
       this.combatGroup.add(m);
       this.particles.push({
@@ -462,6 +473,22 @@ export class SceneManager {
         maxLife: 0.45 + Math.random() * 0.25,
       });
     }
+  }
+
+  private spawnShockwave(pos: THREE.Vector3, colorHex: string, targetScale: number): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(this.sharedRingGeo, mat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(pos.x, 0.16, pos.z);
+    ring.scale.setScalar(0.35);
+    this.combatGroup.add(ring);
+    this.shockwaves.push({ mesh: ring, life: 0, maxLife: 0.34, targetScale });
   }
 
   private updateCombat(dt: number): void {
@@ -631,22 +658,25 @@ export class SceneManager {
         this.projectiles.splice(i, 1);
 
         if (p.splashRadius > 0) {
-          this.spawnBurst(p.targetPos, '#c084fc', 10, 4.5);
+          this.spawnBurst(p.targetPos, '#c084fc', 12, 4.8);
+          this.spawnShockwave(p.targetPos, '#c084fc', p.splashRadius * 1.45);
           for (const e of this.enemies) {
             if (e.pos.distanceTo(p.targetPos) <= p.splashRadius) {
               this.damageEnemy(e, p.damage);
             }
           }
+          audioEngine.playSfx('explosion');
         } else if (liveEnemy) {
-          this.spawnBurst(
-            p.targetPos,
-            p.kind === 'cannon' ? '#fb923c' : '#fde047',
-            p.kind === 'cannon' ? 8 : 4,
-            p.kind === 'cannon' ? 4.2 : 2.5,
-          );
+          if (p.kind === 'cannon') {
+            this.spawnBurst(p.targetPos, '#fb923c', 10, 4.5);
+            this.spawnShockwave(p.targetPos, '#ffb703', 2.2);
+            audioEngine.playSfx('explosion');
+          } else {
+            this.spawnBurst(p.targetPos, '#fde047', 5, 2.8);
+            audioEngine.playSfx('hit');
+          }
           this.damageEnemy(liveEnemy, p.damage);
         }
-        audioEngine.playSfx('hit');
       }
     }
 
@@ -694,6 +724,20 @@ export class SceneManager {
       p.mesh.position.addScaledVector(p.vel, dt);
       const s = 1 - p.life / p.maxLife;
       p.mesh.scale.setScalar(s);
+    }
+
+    for (let i = this.shockwaves.length - 1; i >= 0; i -= 1) {
+      const sw = this.shockwaves[i];
+      sw.life += dt;
+      if (sw.life >= sw.maxLife) {
+        this.combatGroup.remove(sw.mesh);
+        (sw.mesh.material as THREE.Material).dispose();
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      const t = sw.life / sw.maxLife;
+      sw.mesh.scale.setScalar(0.35 + t * sw.targetScale);
+      (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.85;
     }
   }
 
@@ -899,6 +943,17 @@ export class SceneManager {
 
     this.clearGhost();
     this.clearCombatEntities();
+    for (const sw of this.shockwaves) {
+      this.combatGroup.remove(sw.mesh);
+      (sw.mesh.material as THREE.Material).dispose();
+    }
+    this.shockwaves = [];
+    this.sharedBurstGeo.dispose();
+    this.sharedRingGeo.dispose();
+    for (const mat of this.sharedBurstMats.values()) {
+      mat.dispose();
+    }
+    this.sharedBurstMats.clear();
     for (const view of this.buildingViews.values()) {
       view.dispose();
     }

@@ -20,6 +20,7 @@ const TEST_SOUNDS: Array<{ kind: SfxKind; labelAr: string }> = [
   { kind: 'cannonShot', labelAr: 'مدفع' },
   { kind: 'mageShot', labelAr: 'سحر' },
   { kind: 'hit', labelAr: 'ضربة' },
+  { kind: 'explosion', labelAr: 'انفجار' },
   { kind: 'destroy', labelAr: 'تدمير' },
   { kind: 'victory', labelAr: 'انتصار' },
   { kind: 'defeat', labelAr: 'هزيمة' },

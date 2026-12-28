@@ -23,13 +23,13 @@ function createGradientTexture(stops: number[]): THREE.DataTexture {
 export function getToonGradient(bands: 3 | 4 = 3): THREE.DataTexture {
   if (bands === 3) {
     if (!cachedThreeBand) {
-      // Bright sunlit anime band, mid soft shadow, deep cel shadow (never pure black)
-      cachedThreeBand = createGradientTexture([0.46, 0.78, 1.0]);
+      // Brighter, cheerful anime cartoon cel bands (no muddy dark shadows)
+      cachedThreeBand = createGradientTexture([0.58, 0.84, 1.0]);
     }
     return cachedThreeBand;
   }
   if (!cachedFourBand) {
-    cachedFourBand = createGradientTexture([0.42, 0.65, 0.85, 1.0]);
+    cachedFourBand = createGradientTexture([0.54, 0.74, 0.90, 1.0]);
   }
   return cachedFourBand;
 }
@@ -72,12 +72,12 @@ function getOutlineMaterial(colorHex: string): THREE.MeshBasicMaterial {
 }
 
 /**
- * Adds a crisp inverted-hull anime outline mesh as a child of the given mesh.
+ * Adds a crisp, bold inverted-hull anime cartoon ink outline as a child of the mesh.
  */
 export function addAnimeOutline(
   mesh: THREE.Mesh,
-  thickness = 1.04,
-  colorHex = '#1e2a42',
+  thickness = 1.055,
+  colorHex = '#1f2238',
 ): THREE.Mesh {
   const outline = new THREE.Mesh(mesh.geometry, getOutlineMaterial(colorHex));
   outline.scale.setScalar(thickness);
@@ -91,8 +91,8 @@ export function addAnimeOutline(
 export function createOutlinedMesh(
   geometry: THREE.BufferGeometry,
   material: THREE.Material,
-  outlineScale = 1.04,
-  outlineColor = '#1e2a42',
+  outlineScale = 1.055,
+  outlineColor = '#1f2238',
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = true;
